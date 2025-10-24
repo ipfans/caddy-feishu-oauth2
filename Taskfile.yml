@@ -1,0 +1,195 @@
+# https://taskfile.dev
+
+version: '3'
+
+vars:
+  BINARY_NAME: caddy-feishu-oauth2
+  COVERAGE_FILE: coverage.out
+  COVERAGE_HTML: coverage.html
+
+tasks:
+  default:
+    desc: Show available tasks
+    cmds:
+      - task --list
+    silent: true
+
+  # Build tasks
+  build:
+    desc: Build the project
+    cmds:
+      - go build -v ./...
+    sources:
+      - '**/*.go'
+      - go.mod
+      - go.sum
+
+  build:caddy:
+    desc: Build Caddy with this plugin using xcaddy
+    cmds:
+      - xcaddy build --with github.com/ipfans/caddy-feishu-oauth2=.
+    preconditions:
+      - sh: command -v xcaddy
+        msg: "xcaddy is not installed. Install it with: go install github.com/caddyserver/xcaddy/cmd/xcaddy@latest"
+
+  # Test tasks
+  test:
+    desc: Run all tests
+    cmds:
+      - go test ./...
+
+  test:verbose:
+    desc: Run tests with verbose output
+    aliases: [test:v]
+    cmds:
+      - go test -v ./...
+
+  test:coverage:
+    desc: Run tests with coverage report
+    aliases: [test:cov]
+    cmds:
+      - go test -cover ./...
+
+  test:coverage-report:
+    desc: Generate detailed coverage report
+    aliases: [test:cov-report]
+    cmds:
+      - go test -coverprofile={{.COVERAGE_FILE}} ./...
+      - go tool cover -func={{.COVERAGE_FILE}}
+    generates:
+      - '{{.COVERAGE_FILE}}'
+
+  test:coverage-html:
+    desc: Generate and open HTML coverage report
+    aliases: [test:cov-html]
+    cmds:
+      - go test -coverprofile={{.COVERAGE_FILE}} ./...
+      - go tool cover -html={{.COVERAGE_FILE}} -o {{.COVERAGE_HTML}}
+      - cmd: open {{.COVERAGE_HTML}}
+        platforms: [darwin]
+      - cmd: xdg-open {{.COVERAGE_HTML}}
+        platforms: [linux]
+      - cmd: start {{.COVERAGE_HTML}}
+        platforms: [windows]
+    generates:
+      - '{{.COVERAGE_FILE}}'
+      - '{{.COVERAGE_HTML}}'
+
+  test:watch:
+    desc: Watch for changes and run tests
+    cmds:
+      - |
+        echo "Watching for changes..."
+        fswatch -o . | xargs -n1 -I{} go test ./...
+    preconditions:
+      - sh: command -v fswatch
+        msg: "fswatch is not installed. Install it with: brew install fswatch (macOS) or your package manager"
+
+  # Code quality tasks
+  fmt:
+    desc: Format code with gofmt
+    cmds:
+      - gofmt -s -w .
+      - echo "Code formatted successfully"
+
+  vet:
+    desc: Run go vet
+    cmds:
+      - go vet ./...
+
+  lint:
+    desc: Run golangci-lint
+    cmds:
+      - golangci-lint run ./...
+    preconditions:
+      - sh: command -v golangci-lint
+        msg: "golangci-lint is not installed. Install it from https://golangci-lint.run/usage/install/"
+
+  tidy:
+    desc: Tidy go modules
+    cmds:
+      - go mod tidy
+      - go mod verify
+
+  # Development workflow
+  dev:
+    desc: Development workflow (format + test)
+    cmds:
+      - task: fmt
+      - task: test:verbose
+
+  check:
+    desc: Run all checks (fmt + vet + lint + test)
+    cmds:
+      - task: fmt
+      - task: vet
+      - task: lint
+      - task: test
+
+  ci:
+    desc: CI workflow (lint + test + build)
+    cmds:
+      - task: lint
+      - task: test:coverage
+      - task: build
+
+  # Clean tasks
+  clean:
+    desc: Clean build artifacts and test files
+    cmds:
+      - rm -f {{.BINARY_NAME}}
+      - rm -f {{.COVERAGE_FILE}}
+      - rm -f {{.COVERAGE_HTML}}
+      - rm -f caddy
+      - go clean -testcache
+      - echo "Cleaned successfully"
+
+  clean:all:
+    desc: Clean everything including vendor and cache
+    cmds:
+      - task: clean
+      - rm -rf vendor/
+      - go clean -cache -modcache
+      - echo "Deep clean completed"
+
+  # Dependency tasks
+  deps:
+    desc: Download dependencies
+    cmds:
+      - go mod download
+
+  deps:upgrade:
+    desc: Upgrade all dependencies
+    cmds:
+      - go get -u ./...
+      - go mod tidy
+
+  # Help and info
+  info:
+    desc: Show project information
+    cmds:
+      - echo "Project{{":"}} {{.BINARY_NAME}}"
+      - echo "Go version{{":"}}"
+      - go version
+      - echo ""
+      - echo "Module info{{":"}}"
+      - go list -m
+      - echo ""
+      - echo "Dependencies{{":"}}"
+      - go list -m all | head -20
+
+  doctor:
+    desc: Check development environment
+    cmds:
+      - echo "Checking Go installation..."
+      - go version
+      - echo ""
+      - echo "Checking required tools..."
+      - |
+        for tool in gofmt go-vet golangci-lint xcaddy; do
+          if command -v $tool > /dev/null 2>&1; then
+            echo "✓ $tool is installed"
+          else
+            echo "✗ $tool is not installed"
+          fi
+        done
